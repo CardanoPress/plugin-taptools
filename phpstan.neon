@@ -5,6 +5,7 @@ parameters:
       - dependencies
     analyseAndScan:
       - vendor
+      - tests/bundled-dependencies.php
   scanFiles:
     - cardanopress-taptools.php
   scanDirectories:
