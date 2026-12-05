@@ -12,6 +12,5 @@ parameters:
     - %currentWorkingDirectory%/.cache/wordpress
     - %currentWorkingDirectory%/.cache/wordpress-tests-lib
     - %currentWorkingDirectory%/dependencies
-    - %currentWorkingDirectory%/../cardanopress
   dynamicConstantNames:
     - CP_TAPTOOLS_FILE
