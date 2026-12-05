@@ -1,6 +1,5 @@
 const path = require('path')
 const MiniCssExtractPlugin = require('mini-css-extract-plugin')
-const { CleanWebpackPlugin } = require('clean-webpack-plugin')
 const { WebpackManifestPlugin } = require('webpack-manifest-plugin')
 
 module.exports = {
@@ -15,6 +14,9 @@ module.exports = {
     output: {
         path: path.resolve(__dirname, 'dist'),
         filename: '[name]-[fullhash].js',
+        clean: {
+            keep: /^index\.php$/,
+        },
     },
     module: {
         exprContextCritical: false,
@@ -34,7 +36,6 @@ module.exports = {
         new MiniCssExtractPlugin({
             filename: '[name]-[fullhash].css',
         }),
-        new CleanWebpackPlugin(),
         new WebpackManifestPlugin({
             publicPath: '',
         }),

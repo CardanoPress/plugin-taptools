@@ -9,15 +9,15 @@
 /******/ (() => { // webpackBootstrap
 /******/ 	var __webpack_modules__ = ({
 
-/***/ "./src/main.js":
+/***/ "./src/main.js"
 /*!*********************!*\
   !*** ./src/main.js ***!
   \*********************/
-/***/ (() => {
+() {
 
-eval("window.addEventListener('alpine:init', () => {\n  const Alpine = window.Alpine || {};\n  const cardanoPress = window.cardanoPress || {};\n  Alpine.data('cardanoPressTapTools', () => ({\n    isProcessing: false,\n    transactionHash: '',\n    async init() {\n      console.log('CardanoPress TapTools ready!');\n    }\n  }));\n});\n\n//# sourceURL=webpack://ronin-universe/./src/main.js?");
+eval("{window.addEventListener('alpine:init', () => {\n  const Alpine = window.Alpine || {};\n  const cardanoPress = window.cardanoPress || {};\n  Alpine.data('cardanoPressTapTools', () => ({\n    isProcessing: false,\n    transactionHash: '',\n    async init() {\n      console.log('CardanoPress TapTools ready!');\n    }\n  }));\n});\n\n//# sourceURL=webpack://ronin-universe/./src/main.js?\n}");
 
-/***/ })
+/***/ }
 
 /******/ 	});
 /************************************************************************/
@@ -25,7 +25,7 @@ eval("window.addEventListener('alpine:init', () => {\n  const Alpine = window.Al
 /******/ 	// startup
 /******/ 	// Load entry module and return exports
 /******/ 	// This entry module can't be inlined because the eval devtool is used.
-/******/ 	var __webpack_exports__ = {};
+/******/ 	let __webpack_exports__ = {};
 /******/ 	__webpack_modules__["./src/main.js"]();
 /******/ 	
 /******/ })()
