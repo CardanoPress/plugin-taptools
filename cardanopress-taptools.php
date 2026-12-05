@@ -6,7 +6,7 @@
  * Author:      CardanoPress
  * Author URI:  https://cardanopress.io
  * Description: A CardanoPress extension for TapTools
- * Version:     0.2.0
+ * Version:     0.2.1
  * License:     GPL-2.0-only
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  *
@@ -41,8 +41,14 @@ if (! defined('CP_TAPTOOLS_FILE')) {
 require_once plugin_dir_path(CP_TAPTOOLS_FILE) . 'dependencies/vendor/autoload_packages.php';
 
 // Instantiate the updater
-// phpcs:ignore Generic.Files.LineLength.TooLong
-EUM_Handler::run(CP_TAPTOOLS_FILE, 'https://raw.githubusercontent.com/CardanoPress/plugin-taptools/main/update-data.json');
+// Releases that need PHP 8.2 are offered only through their own feed, so sites on older PHP stay on this line.
+EUM_Handler::run(
+    CP_TAPTOOLS_FILE,
+    sprintf(
+        'https://raw.githubusercontent.com/CardanoPress/plugin-taptools/main/%s.json',
+        PHP_VERSION_ID >= 80200 ? 'update-data-php82' : 'update-data'
+    )
+);
 
 // Instantiate
 function cpTapTools(): Application
