@@ -27,9 +27,11 @@ class Admin extends AbstractAdmin
             'parent' => 'edit.php?post_type=taptool',
             'menu_title' => 'Settings',
         ]);
-        $this->registerPostType();
-        $this->poolSettingsMetaBox();
 
+        add_action('init', function () {
+            $this->registerPostType();
+            $this->poolSettingsMetaBox();
+        });
         add_action('init', function () {
             $this->settingsFields();
         }, 11);
