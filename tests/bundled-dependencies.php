@@ -23,7 +23,7 @@ use PBWebDev\CardanoPress\TapTools\Client;
 $root = dirname(__DIR__);
 $bundle = $root . '/dependencies/';
 $expected = [
-    'cardanopress/framework' => '2.19.0',
+    'cardanopress/framework' => '2.19.1',
     'kermage/external-update-manager' => '3.1.0',
 ];
 
