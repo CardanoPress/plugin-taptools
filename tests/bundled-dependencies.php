@@ -149,67 +149,141 @@ if (EUM_Handler::get_latest() !== $expected['kermage/external-update-manager']) 
 }
 
 /**
+ * Returns one of the client's private retry closures.
+ */
+function clientClosure(string $method): Closure
+{
+    $reflection = new ReflectionMethod(Client::class, $method);
+
+    if (PHP_VERSION_ID < 80100) {
+        $reflection->setAccessible(true);
+    }
+
+    return $reflection->invoke(new Client('tester'));
+}
+
+/**
  * Sends one request through a stack built like the client's own (the default middleware, then its retry
- * decider and delay), over a mock that counts requests.
+ * decider and delay), over a mock that counts requests. The mock records each wait the retry middleware
+ * asks for and drops it, so the script does not sleep.
  *
  * @param array<int, mixed> $queue
- * @return array{0: int, 1: array<string, mixed>}
+ * @return array{0: int, 1: array<string, mixed>, 2: int[]}
  */
 function requestThroughRetries(array $queue): array
 {
     $requests = 0;
+    $waits = [];
     $mock = new MockHandler($queue);
-    $probe = new Client('tester');
-    $decider = new ReflectionMethod(Client::class, 'retryDecider');
-    $delay = new ReflectionMethod(Client::class, 'retryDelay');
-
-    if (PHP_VERSION_ID < 80100) {
-        $decider->setAccessible(true);
-        $delay->setAccessible(true);
-    }
 
     $stack = HandlerStack::create(
-        static function (RequestInterface $request, array $options) use ($mock, &$requests) {
+        static function (RequestInterface $request, array $options) use ($mock, &$requests, &$waits) {
             $requests++;
+
+            if (isset($options['delay'])) {
+                $waits[] = $options['delay'];
+                unset($options['delay']);
+            }
 
             return $mock($request, $options);
         }
     );
-    $stack->push(Middleware::retry($decider->invoke($probe), $delay->invoke($probe)));
+    $stack->push(Middleware::retry(clientClosure('retryDecider'), clientClosure('retryDelay')));
 
     $response = (new Client('tester', $stack))->request('GET', 'token/quote/available');
 
-    return [$requests, $response];
+    return [$requests, $response, $waits];
 }
 
-[$requests, $response] = requestThroughRetries([
-    new Response(503),
-    new Response(200, [], '["USD","EUR"]'),
-]);
+$quote = new Response(200, [], '["USD","EUR"]');
+$tooMany = new Response(429, [], '{"error":"Too Many Requests"}');
+$refused = new ConnectException('Connection refused', new Request('GET', 'token/quote/available'));
 
-echo sprintf('5xx then 200: %d requests, %s', $requests, json_encode($response)) . PHP_EOL;
+// Each queue holds one more failure than the retry budget allows, so an extra retry shows as a fifth request.
+$retryCases = [
+    '503 then 200' => [[new Response(503), $quote], 2, [1000], 200],
+    '429 then 200' => [[$tooMany, $quote], 2, [1000], 200],
+    '429 with Retry-After: 2, then 200' => [[new Response(429, ['Retry-After' => '2']), $quote], 2, [2000], 200],
+    'ConnectException then 200' => [[$refused, $quote], 2, [1000], 200],
+    '429 x4' => [array_fill(0, 5, $tooMany), 4, [1000, 2000, 3000], 429],
+    'ConnectException x4' => [array_fill(0, 5, $refused), 4, [1000, 2000, 3000], 500],
+    '500 then 200' => [[new Response(500), $quote], 1, [], 500],
+];
 
-if (2 !== $requests) {
-    $failures[] = sprintf('A 5xx then 200 sent %d requests, not 2', $requests);
+foreach ($retryCases as $label => [$queue, $expectedRequests, $expectedWaits, $expectedStatus]) {
+    [$requests, $response, $waits] = requestThroughRetries($queue);
+
+    echo sprintf(
+        '%s: %d requests, waits [%s] ms, %s',
+        $label,
+        $requests,
+        implode(', ', $waits),
+        json_encode($response)
+    ) . PHP_EOL;
+
+    if ($expectedRequests !== $requests) {
+        $failures[] = sprintf('%s sent %d requests, not %d', $label, $requests, $expectedRequests);
+    }
+
+    if ($expectedWaits !== $waits) {
+        $failures[] = sprintf(
+            '%s waited [%s] ms, not [%s]',
+            $label,
+            implode(', ', $waits),
+            implode(', ', $expectedWaits)
+        );
+    }
+
+    if ($expectedStatus !== $response['status_code']) {
+        $failures[] = sprintf('%s returned status %d, not %d', $label, $response['status_code'], $expectedStatus);
+    }
+
+    if (200 === $expectedStatus ? ['USD', 'EUR'] !== $response['data'] : empty($response['error'])) {
+        $failures[] = sprintf('%s returned %s', $label, json_encode($response));
+    }
 }
 
-if (200 !== $response['status_code'] || ['USD', 'EUR'] !== $response['data']) {
-    $failures[] = 'A 5xx was not retried into the 200 body: ' . json_encode($response);
+$retryDelay = clientClosure('retryDelay');
+$waits = [
+    'retry 1' => [$retryDelay(1), 1000],
+    'retry 2' => [$retryDelay(2), 2000],
+    'retry 3' => [$retryDelay(3), 3000],
+    'retry 4' => [$retryDelay(4), 3000],
+    'Retry-After: 2' => [$retryDelay(1, new Response(429, ['Retry-After' => '2'])), 2000],
+    'Retry-After: 120' => [$retryDelay(1, new Response(429, ['Retry-After' => '120'])), 3000],
+];
+
+foreach ($waits as $label => [$wait, $expected]) {
+    echo sprintf('Wait before %s: %d ms', $label, $wait) . PHP_EOL;
+
+    if ($expected !== $wait) {
+        $failures[] = sprintf('The wait before %s is %d ms, not %d', $label, $wait, $expected);
+    }
 }
 
-[$requests, $response] = requestThroughRetries([
-    new Response(429, [], '{"error":"Too Many Requests"}'),
-    new Response(200, [], '["USD","EUR"]'),
-]);
+$log = (string) tempnam(sys_get_temp_dir(), 'taptools-log');
+ini_set('error_log', $log);
 
-echo sprintf('429 then 200: %d requests, %s', $requests, json_encode($response)) . PHP_EOL;
+[$requests, $response] = requestThroughRetries([new RuntimeException('unexpected'), $quote]);
 
-[$requests, $response] = requestThroughRetries([
-    new ConnectException('Connection refused', new Request('GET', 'token/quote/available')),
-    new Response(200, [], '["USD","EUR"]'),
-]);
+ini_restore('error_log');
+$logged = (string) file_get_contents($log);
+unlink($log);
 
-echo sprintf('ConnectException then 200: %d requests, %s', $requests, json_encode($response)) . PHP_EOL;
+echo sprintf(
+    'RuntimeException: %d requests, %s, logged: %s',
+    $requests,
+    json_encode($response),
+    trim($logged)
+) . PHP_EOL;
+
+if (1 !== $requests || ['status_code' => 500, 'data' => []] !== $response) {
+    $failures[] = sprintf('An unexpected error sent %d requests and returned %s', $requests, json_encode($response));
+}
+
+if (false === strpos($logged, 'RuntimeException: unexpected')) {
+    $failures[] = 'An unexpected error was not logged';
+}
 
 foreach (get_included_files() as $file) {
     if (0 === strpos($file, $root . '/vendor/')) {

@@ -13,18 +13,24 @@ use CardanoPress\Dependencies\GuzzleHttp\Exception\GuzzleException;
 use CardanoPress\Dependencies\GuzzleHttp\Exception\RequestException;
 use CardanoPress\Dependencies\GuzzleHttp\HandlerStack;
 use CardanoPress\Dependencies\GuzzleHttp\Middleware;
-use CardanoPress\Dependencies\GuzzleHttp\Psr7\Request;
-use CardanoPress\Dependencies\GuzzleHttp\Psr7\Response;
+use CardanoPress\Dependencies\Psr\Http\Message\RequestInterface;
+use CardanoPress\Dependencies\Psr\Http\Message\ResponseInterface;
+use CardanoPress\Traits\Loggable;
 use Closure;
+use DateTime;
+use Exception;
 use JsonException;
 use Throwable;
 
 class Client
 {
+    use Loggable;
+
     private BaseClient $client;
 
-    public const DELAY = 1000;
-    public const MAX_RETRIES = 5;
+    public const RETRY_CODES = [429, 503];
+    public const MAX_RETRIES = 3;
+    private const MAX_DELAY = 3000;
     public const ENDPOINT = 'https://openapi.taptools.io/api/v1/';
 
     /**
@@ -56,32 +62,41 @@ class Client
     private function retryDecider(): Closure
     {
         return static function (
-            $retries,
-            Request $request,
-            ?Response $response = null,
-            ?RequestException $exception = null
-        ) {
+            int $retries,
+            RequestInterface $request,
+            ?ResponseInterface $response = null,
+            ?Throwable $exception = null
+        ): bool {
             if ($retries >= self::MAX_RETRIES) {
                 return false;
             }
 
-            // @phpstan-ignore-next-line
             if ($exception instanceof ConnectException) {
                 return true;
             }
 
-            if ($response && $response->getStatusCode() >= 500) {
-                return true;
-            }
-
-            return false;
+            return null !== $response && in_array($response->getStatusCode(), self::RETRY_CODES, true);
         };
     }
 
     private function retryDelay(): Closure
     {
-        return static function ($numberOfRetries) {
-            return self::DELAY * $numberOfRetries;
+        return static function (int $numberOfRetries, ?ResponseInterface $response = null): int {
+            if (null === $response || ! $response->hasHeader('Retry-After')) {
+                return (int) min(1000 * 2 ** ($numberOfRetries - 1), self::MAX_DELAY);
+            }
+
+            $retryAfter = $response->getHeaderLine('Retry-After');
+
+            if (! is_numeric($retryAfter)) {
+                try {
+                    $retryAfter = (new DateTime($retryAfter))->getTimestamp() - time();
+                } catch (Exception $e) {
+                    $retryAfter = 0;
+                }
+            }
+
+            return (int) max(0, min((int) $retryAfter * 1000, self::MAX_DELAY));
         };
     }
 
@@ -117,15 +132,18 @@ class Client
             } catch (RequestException $error) {
                 $response = $error->getResponse();
 
-                try {
+                if (null !== $response) {
                     $value['status_code'] = $response->getStatusCode();
-                    $value['error'] = json_decode($response->getBody(), true, 512, JSON_THROW_ON_ERROR);
-                } catch (JsonException $e) {
-                    $value['error'] = $e->getMessage();
-                } finally {
-                    if (empty($value['error'])) {
-                        $value['error'] = $error->getMessage();
+
+                    try {
+                        $value['error'] = json_decode($response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+                    } catch (JsonException $e) {
+                        $value['error'] = $e->getMessage();
                     }
+                }
+
+                if (empty($value['error'])) {
+                    $value['error'] = $error->getMessage();
                 }
             } catch (GuzzleException $e) {
                 $value['error'] = $e->getMessage();
@@ -133,7 +151,21 @@ class Client
                 $value['error'] = $e->getMessage();
             }
         } catch (Throwable $e) {
-            // Anything else ends the request with the values set so far.
+            // A programming error is logged instead of breaking the page that asked for the data.
+            $this->log(sprintf(
+                '%s %s failed with %s: %s in %s:%d',
+                $method,
+                $endpoint,
+                get_class($e),
+                $e->getMessage(),
+                $e->getFile(),
+                $e->getLine()
+            ), 'error');
+
+            $value = [
+                'status_code' => 500,
+                'data' => [],
+            ];
         }
 
         return $value;
