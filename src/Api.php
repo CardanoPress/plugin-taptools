@@ -16,7 +16,7 @@ class Api
     protected Client $client;
     protected array $lastResponse = [];
 
-    public function __construct(string $apiKey, LoggerInterface $logger = null)
+    public function __construct(string $apiKey, ?LoggerInterface $logger = null)
     {
         $this->client = new Client($apiKey);
 
@@ -49,7 +49,7 @@ class Api
         return $response;
     }
 
-    public function getResponse(string $key = null)
+    public function getResponse(?string $key = null)
     {
         if (null === $key) {
             return $this->lastResponse;
