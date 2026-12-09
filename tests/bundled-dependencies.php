@@ -163,8 +163,10 @@ function requestThroughRetries(array $queue): array
     $decider = new ReflectionMethod(Client::class, 'retryDecider');
     $delay = new ReflectionMethod(Client::class, 'retryDelay');
 
-    $decider->setAccessible(true);
-    $delay->setAccessible(true);
+    if (PHP_VERSION_ID < 80100) {
+        $decider->setAccessible(true);
+        $delay->setAccessible(true);
+    }
 
     $stack = HandlerStack::create(
         static function (RequestInterface $request, array $options) use ($mock, &$requests) {
