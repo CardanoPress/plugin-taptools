@@ -46,7 +46,7 @@ class Shortcode implements HookInterface
             }
 
             $result = $this->api->getTokenPrices([$token]);
-            $result = $result[$token];
+            $result = $result[$token] ?? null;
             $token = $asset['asset'];
 
             ob_start();
